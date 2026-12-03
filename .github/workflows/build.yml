@@ -1,0 +1,51 @@
+name: Build Windows app
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write  # needed to attach the .exe to a release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build AutoClicker.exe
+        run: python build.py
+
+      - name: Check the app starts
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath dist\AutoClicker.exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($app.HasExited) { throw "AutoClicker.exe closed right after starting (exit code $($app.ExitCode))" }
+          Stop-Process -Id $app.Id
+          Write-Host "AutoClicker.exe started and stayed open."
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoClicker-windows
+          path: dist/AutoClicker.exe
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/AutoClicker.exe --clobber
